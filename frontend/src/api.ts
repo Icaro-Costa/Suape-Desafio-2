@@ -5,7 +5,18 @@ const API_URL_KEY = "suape.rdo.apiUrl";
 const QUEUE_KEY = "suape.rdo.queue";
 const DEVICE_KEY = "suape.rdo.deviceId";
 
-export const defaultApiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000";
+function resolveDefaultApiUrl(): string {
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  // Sem VITE_API_URL definido: assume API na mesma máquina/host do frontend,
+  // na porta 8000 — evita "localhost" fixo quando acessado via preview/túnel
+  // remoto, onde "localhost" no navegador não é o host que serve a API.
+  if (typeof window !== "undefined" && window.location.hostname) {
+    return `${window.location.protocol}//${window.location.hostname}:8000`;
+  }
+  return "http://localhost:8000";
+}
+
+export const defaultApiUrl = resolveDefaultApiUrl();
 
 export function getApiUrl() {
   return localStorage.getItem(API_URL_KEY) || defaultApiUrl;
