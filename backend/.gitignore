@@ -11,3 +11,4 @@ build/
 .DS_Store
 *.log
 celerybeat-schedule
+storage_local/

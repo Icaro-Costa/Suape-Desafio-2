@@ -18,9 +18,8 @@ def gerar_pdf_rdo_async(self, rdo_id: str, versao_id: str):
 
 
 async def _gerar_pdf(rdo_id: str, versao_id: str):
-    import httpx
     from config import settings
-    from database import init_db, db, db_pool_svc
+    from database import init_db, db
 
     await init_db()
 
@@ -42,18 +41,8 @@ async def _gerar_pdf(rdo_id: str, versao_id: str):
     pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
     path = f"obras/{rdo_data['obra']['numero_contrato'].replace('/', '-')}/rdos/{rdo_id}/rdo_{versao_id[:8]}.pdf"
 
-    # Upload para Supabase Storage
-    upload_url = f"{settings.supabase_url}/storage/v1/object/documentos/{path}"
-    headers = {
-        "Authorization": f"Bearer {settings.supabase_service_role_key}",
-        "Content-Type": "application/pdf",
-        "x-upsert": "true",
-    }
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(upload_url, content=pdf_bytes, headers=headers)
-
-    if resp.status_code not in (200, 201):
-        raise RuntimeError(f"Upload falhou: {resp.text}")
+    from storage import upload_bytes
+    await upload_bytes(path, pdf_bytes, "application/pdf")
 
     import asyncpg
     from config import settings as cfg

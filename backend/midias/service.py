@@ -66,19 +66,11 @@ def _extrair_exif_gps(conteudo: bytes, mime_type: str) -> tuple:
 
 
 async def _supabase_upload(path: str, conteudo: bytes, mime_type: str):
-    """Upload para Supabase Storage via httpx."""
-    import httpx
-
-    url = f"{settings.supabase_url}/storage/v1/object/documentos/{path}"
-    headers = {
-        "Authorization": f"Bearer {settings.supabase_service_role_key}",
-        "Content-Type": mime_type,
-        "x-upsert": "false",
-    }
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(url, content=conteudo, headers=headers)
-    if resp.status_code not in (200, 201):
-        raise HTTPException(502, f"Erro ao fazer upload para storage: {resp.text}")
+    from storage import upload_bytes
+    try:
+        await upload_bytes(path, conteudo, mime_type)
+    except Exception as exc:
+        raise HTTPException(502, f"Erro ao fazer upload para storage: {exc}")
 
 
 async def listar_midias(rdo_id: UUID) -> list:
@@ -172,8 +164,8 @@ async def excluir_midia(midia_id: UUID, user: dict, request):
 
 
 async def gerar_url_download(midia_id: UUID, user: dict) -> dict:
-    """Gera URL assinada (60 min) para download seguro via Supabase Storage."""
-    import httpx
+    """Gera URL assinada (60 min) para download seguro do arquivo."""
+    from storage import signed_url
 
     midia = await db.fetchone(
         "SELECT storage_path, deleted_at FROM rdo_midias WHERE id=$1", midia_id
@@ -181,16 +173,8 @@ async def gerar_url_download(midia_id: UUID, user: dict) -> dict:
     if not midia or midia["deleted_at"]:
         raise HTTPException(404, "Mídia não encontrada")
 
-    url = f"{settings.supabase_url}/storage/v1/object/sign/documentos/{midia['storage_path']}"
-    headers = {"Authorization": f"Bearer {settings.supabase_service_role_key}"}
-    payload = {"expiresIn": 3600}
-
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.post(url, json=payload, headers=headers)
-
-    if resp.status_code != 200:
-        raise HTTPException(502, "Erro ao gerar URL de download")
-
-    data = resp.json()
-    signed_url = f"{settings.supabase_url}/storage/v1{data.get('signedURL', '')}"
-    return {"url": signed_url, "expires_in": 3600}
+    try:
+        url = await signed_url(midia["storage_path"], 3600)
+    except Exception as exc:
+        raise HTTPException(502, f"Erro ao gerar URL de download: {exc}")
+    return {"url": url, "expires_in": 3600}

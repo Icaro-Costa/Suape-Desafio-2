@@ -19,7 +19,7 @@ async def iniciar_coleta_assinatura(rdo_id: UUID, user: dict, request: Request) 
     Só aceita RDOs em status 'bloqueado' com PDF gerado.
     """
     from assinaturas.d4sign_client import d4sign
-    import httpx
+    from storage import download_bytes
 
     rdo = await db.fetchone(
         """SELECT r.*, rv.pdf_base_path, rv.pdf_base_hash, rv.id AS versao_id
@@ -34,6 +34,8 @@ async def iniciar_coleta_assinatura(rdo_id: UUID, user: dict, request: Request) 
         raise HTTPException(409, f"RDO em status '{rdo['status']}' — esperado 'bloqueado'")
     if not rdo["pdf_base_path"]:
         raise HTTPException(409, "PDF ainda não foi gerado. Aguarde o processamento ou gere manualmente.")
+    if not settings.d4sign_token:
+        raise HTTPException(503, "D4Sign não configurado (D4SIGN_TOKEN ausente no .env)")
 
     # Busca os signatários (fiscal_suape + fornecedor da obra)
     signatarios_db = await db.fetchall(
@@ -48,17 +50,12 @@ async def iniciar_coleta_assinatura(rdo_id: UUID, user: dict, request: Request) 
     if not signatarios_db:
         raise HTTPException(422, "Obra sem fiscal_suape ou fornecedor vinculado")
 
-    # Baixa o PDF do Supabase Storage
-    dl_url = f"{settings.supabase_url}/storage/v1/object/documentos/{rdo['pdf_base_path']}"
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.get(
-            dl_url,
-            headers={"Authorization": f"Bearer {settings.supabase_service_role_key}"},
-        )
-    if resp.status_code != 200:
-        raise HTTPException(502, "Erro ao baixar PDF para envio ao D4Sign")
+    # Baixa o PDF gerado (storage local em dev, Supabase Storage em produção)
+    try:
+        pdf_bytes = await download_bytes(rdo["pdf_base_path"])
+    except Exception as exc:
+        raise HTTPException(502, f"Erro ao baixar PDF para envio ao D4Sign: {exc}")
 
-    pdf_bytes = resp.content
     nome_arquivo = f"RDO_{rdo['numero_legivel'] or rdo_id}.pdf"
 
     # Usa o primeiro cofre configurado — para produção, criar por obra
@@ -192,24 +189,13 @@ async def _registrar_assinatura_individual(rdo: dict, email: str, doc_uuid: str)
 
 async def _finalizar_rdo(rdo: dict, doc_uuid: str):
     from assinaturas.d4sign_client import d4sign
-    import httpx
+    from storage import upload_bytes
 
-    # Baixa PDF assinado e armazena no Supabase
+    # Baixa PDF assinado e armazena
     try:
         pdf_assinado = await d4sign.baixar_pdf_assinado(doc_uuid)
         path_assinado = f"rdos_assinados/{rdo['id']}/{doc_uuid[:8]}_assinado.pdf"
-
-        upload_url = f"{settings.supabase_url}/storage/v1/object/documentos/{path_assinado}"
-        async with httpx.AsyncClient(timeout=60) as client:
-            await client.post(
-                upload_url,
-                content=pdf_assinado,
-                headers={
-                    "Authorization": f"Bearer {settings.supabase_service_role_key}",
-                    "Content-Type": "application/pdf",
-                    "x-upsert": "true",
-                },
-            )
+        await upload_bytes(path_assinado, pdf_assinado, "application/pdf")
 
         await db.execute(
             "UPDATE rdo_versoes SET pdf_assinado_path=$1 WHERE id=$2",

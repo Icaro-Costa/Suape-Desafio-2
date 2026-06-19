@@ -23,16 +23,13 @@ async def gerar_pdf_rdo(rdo_id: UUID, user: dict) -> Tuple[bytes, str]:
 
     # Se tem PDF gerado no storage, baixa
     if rdo["pdf_base_path"]:
-        import httpx
-        url = f"{settings.supabase_url}/storage/v1/object/documentos/{rdo['pdf_base_path']}"
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.get(
-                url,
-                headers={"Authorization": f"Bearer {settings.supabase_service_role_key}"},
-            )
-        if resp.status_code == 200:
+        from storage import download_bytes
+        try:
+            conteudo = await download_bytes(rdo["pdf_base_path"])
             filename = f"RDO_{rdo['numero_legivel'] or rdo_id}.pdf"
-            return resp.content, filename
+            return conteudo, filename
+        except Exception:
+            pass  # cai para geração on-demand abaixo
 
     # Gera on-demand com WeasyPrint a partir do snapshot ou dados atuais
     if rdo["snapshot_json"]:
