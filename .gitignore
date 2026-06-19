@@ -1,0 +1,37 @@
+.DS_Store
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Node / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Runtime artifacts
+*.log
+*.pid
+*.sqlite
+*.db
+*.rdb
+backend/dump.rdb
+celerybeat-schedule
+
+# OS/editor
+.idea/
+.vscode/
